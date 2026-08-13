@@ -1,205 +1,62 @@
-import torch, os
+#라벨만들기 위한 os, json
+import os, json 
+import matplotlib.pyplot as plt 
+import cv2 
+import re
+import shutil #.sh / .bash
+import numpy as np
 
-import torch.nn as nn
-import torch.optim as optim
-import matplotlib.pyplot as plt
+#코드 소환하자
+from Utils import augmentation as aug
 
-from PIL import Image
-from torchvision import datasets, transforms, models
-from torch.utils.data import DataLoader, Dataset, random_split
-from torchvision.models import get_model, vgg11, VGG11_Weights
+from ultralytics import YOLO
 
-
-
-#전처리
-#데이터셋로드
-#훈련
-#검증
-#시각화
-
-#데이터셋 준비
-#커스텀데이터셋 클래스 정의
-#커스텀 데이터 클래스 -> init, len, getitem이 반드시 존재
-class DriveDataset(Dataset):
-    #DriveDataset 클래스가 실행(객체 만들 때) 한번만 세팅
-    #클래스의 핵심 정보를 정의 -> 이미지-라벨 쌍
-    #컴퓨터 비전 "Task" Image Classfication 라벨 형태 -> 폴더 이름
-    def __init__(self, root_dir, transforms = None):
-        self.image_root = root_dir
-        self.labels = []
-        self.image_path = []
-        self.transform = transforms
-
-        #폴더 이름 기반의 라벨 인덱스 매핑
-        self.classes = sorted(os.listdir(root_dir))
-        self.class_to_idx = {cls:i for i, cls in
-                             enumerate(self.classes)}
-
-        print(self.class_to_idx)
-
-        #400장의 이미지를 저장
-        valid_extensions = ('.jpg', '.jpeg', '.png')
-        for cls in self.classes:
-            cls_dir = os.path.join(root_dir, cls)
-            for file_name in os.listdir(cls_dir):
-                if file_name.lower().endswith(valid_extensions):
-                    image_path = os.path.join(cls_dir, file_name)
-                    self.image_path.append(image_path)
-                    self.labels.append(self.class_to_idx[cls])
-        print(f'{self.image_path[0]}의 라벨 {self.labels[0]}')
-
-    def __len__(self):
-        return len(self.image_path)
-
-    def __getitem__(self, index):
-        # 이미지 불러오기 (RGB 3채널 변환)
-        img_path = self.image_path[index]
-        #신경망 이미지를 넣는다 -> 이미지 픽셀 값을 넣어줌
-        #get_item함수가 '경로'에 있는 이미지를 읽고(cv, pillow)
-        #이미지 -> 픽셀값으로 변환하고, 이 값을 return
-        image = Image.open(img_path).convert('RGB')
-        label = self.labels[index]
-
-        #이미지를 돌려줄 때, resize, crop, gray
-        if self.transform:
-            image = self.transform(image)
-
-        #개별 이미지-라벨의 쌍 / 전체 이미지 리스트[index]
-        return image, label
-
-    def hello(self):
-        print('데이터셋 안녕')
+# 생성 구조 (Ultralytics 표준):
+#   Data/PeachDataset/yolo_dataset/
+#     images/train/*.jpg
+#     images/valid/*.jpg
+#     labels/train/*.txt
+#     labels/valid/*.txt
 
 
-def get_data_loaders():
+if __name__ == '__main__':
+    # # aug.create_folder
 
-    root_dir = r'C:\Users\user\Desktop\CNN\data\cifar10_samples'
-
-    trans = transforms.Compose([
-        transforms.ToTensor(), #텐서로 바꾸기,
-        transforms.Normalize((0.5),(0.5)) #이미지 정규화하기,
-    ])
-
-    Data = DriveDataset(root_dir=root_dir, transforms=trans)
-
-
-    train_size = int(len(Data) * 0.7)
-    valid_size = len(Data) - train_size
-
-    train, valid = random_split(Data, [train_size, valid_size])
-    train_loader = DataLoader(train, batch_size=4, shuffle=True)
-    valid_loader = DataLoader(valid, batch_size=4)
-
-    return train_loader, valid_loader
-
-def get_model():
-    model = vgg11(weights=VGG11_Weights.DEFAULT)
-
-    #모델의 기억을 일부 동결, 일부 학습용으로 비워놓음
-    #FEATRUES 파트 가중치는 '학습불가로 동결'
-    #CLASSIFIER만 수정
-
-    for params in model.parameters():
-        #전생의 기억 = 가중치
-        params.requires_grad = False #훈련불가
-
-    #classifier만 동결 해제
-    for params in model.classifier.parameters():
-        params.requires_grad = True #훈련가능
-
-    return model
-
-def train_one_epoch(model, train_loader, criterion, optimizer, device):
-    model.train()
-    total_loss, correct, total = 0, 0, 0
-
-    for images, labels in train_loader:
-        images, labels = images.to(device), labels.to(device)
-
-        optimizer.zero_grad()
-        outputs = model(images)
-
-        loss = criterion(outputs, labels)
-        loss.backward()
-        optimizer.step()
-
-        total_loss += loss.item()
-        _, predicted = torch.max(outputs, dim=1)
-
-        correct += (predicted == labels).sum().item()
-        total += labels.size(0)
-
-    epoch_loss = total_loss / len(train_loader)
-    epoch_acc = correct / total
-    return total_loss / len(train_loader), (correct / total) *100
-
-def evaluate(model, valid_loader, criterion, device, optimizer):
-    model.eval()
+    # #프로젝트용 코드 구현
     
-    total_loss, correct, total = 0, 0, 0
+    # #식욕감퇴짤이 싫다면 CV2.cvt(RGB2BGR)
+    # #전처리를 기깔나게 하는 전 vs 후를 보여주는 코드 설계
+    # fig, ax = plt.subplots(1,2)
+    # #image.shape을 찍었는데 None 뜨면 경로오류
+    # image = r'./Data/PeachDataset/peach_image/train/A220120XX_10391.jpg'
+    # image = cv2.imread(image)
+    # print(image.shape) #경로check
 
-    for images, labels in valid_loader:
-        images, labels = images.to(device), labels.to(device)
+    # ax[0].imshow(image)
 
-        
-        outputs = model(images)
-        loss = criterion(outputs, labels)
-        
-        
+    # #1 좌우 / 0 위아래 / -1 대각선 
+    # image, label = aug.flip_horizontal(image, None)
+    # ax[1].imshow(image)
+    # plt.show()
+    # print(label)
 
-        total_loss += loss.item()
-        _, predicted = torch.max(outputs, dim=1)
+    import albumentations as A  # Same import!
 
-        correct += (predicted == labels).sum().item()
-        total += labels.size(0)
+transform = A.Compose([
+    A.RandomCrop(width=256, height=256),
+    A.HorizontalFlip(p=0.5),
+    A.RandomBrightnessContrast(p=0.2),
+])
 
-    epoch_loss = total_loss / len(valid_loader)
-    epoch_acc = correct / total
-    return total_loss / len(valid_loader), (correct / total) *100
+image = r'./Data/PeachDataset/peach_image/train\A220120XX_10315.jpg'
 
-if __name__ == "__main__":
-    train_loader, valid_loader = get_data_loaders()
-    #vgg11 모델과 가중치를 로딩하는 함수
-    model = get_model()
-    print(torch.cuda.is_available())
+image = cv2.imread(image)
+image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
 
-    device = 'cpu'
-    # device = torch.device('cuda:0') if torch.cuda.is_available() else torch.device('cpu')
-    model.to(device)
+transform = transform(image=image)
+transformed_image = transform["image"]
 
-    #에포크마다 train_one_epoch, evaluate를 호출하여 학습과 검증을 수행
-    #오차함수, #최적화함수, #history dictionary 추가, 에포크 설정 
+plt.imshow(transformed_image)
+plt.show()
+    # aug.pipe_augmentation()
 
-    epochs = 1
-
-    criterion = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(model.parameters())
-
-    history = {'train_loss': [], 'train_acc': [], 'val_loss': [], 'val_acc': []}
-    best_acc = 0.0
-
-    for e in range(epochs):
-        train_loss, train_acc = train_one_epoch(model, 
-                                                train_loader, 
-                                                criterion=criterion, 
-                                                optimizer=optimizer, 
-                                                device=device)
-        val_loss, val_acc = evaluate(model, 
-                                     valid_loader, 
-                                     criterion=criterion, 
-                                     device=device, 
-                                     optimizer=optimizer)
-
-        history['train_loss'].append(train_loss)
-        history['train_acc'].append(train_acc)  
-        history['val_loss'].append(val_loss)
-        history['val_acc'].append(val_acc)
-
-        if val_acc > best_acc:
-            best_acc = val_acc
-            save_path = f'./CIFAR10_VGG11_{e+1}epoch_{val_acc:.2f}.pth'
-            torch.save(model.state_dict(), save_path)    
-
-            print(f'최고기록 ! {e+1}회 에포크 --> {val_acc:.2f}%') 
-
-    # return history, best_val_acc
